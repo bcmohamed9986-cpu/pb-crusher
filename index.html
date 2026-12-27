@@ -1167,14 +1167,14 @@ async function listen(k){const w=worn[k],g=await w.dev.gatt.connect(),ch=await(a
  ch.addEventListener('characteristicvaluechanged',e=>onWorn(k,e.target.value));await ch.startNotifications();w.live=true;showWorn(k)}
 async function pair(k){
  if(!navigator.bluetooth)return notify('This browser has no Bluetooth support. Use Chrome on Android or a computer.');
- try{const dev=await navigator.bluetooth.requestDevice({filters:[{services:[BLE[k].service]}]});
+ try{const dev=await navigator.bluetooth.requestDevice({filters:[{services:[BLE[k].service]},...(k==='hr'?[{namePrefix:'Xiaomi'},{namePrefix:'Mi Smart Band'}]:[])],optionalServices:[BLE[k].service]});
   worn[k]?.dev.gatt.disconnect();worn[k]={dev,name:dev.name||BLE[k].label};
   dev.addEventListener('gattserverdisconnected',async()=>{if(worn[k]?.dev!==dev)return;worn[k].live=false;worn[k].bpm=0;if(R&&k==='hr')R.bpm=0;showWorn(k);
    for(let i=0;i<5&&worn[k]?.dev===dev&&!worn[k].live;i++){await new Promise(r=>setTimeout(r,3000));try{await listen(k)}catch{}}});
   await listen(k);notify(worn[k].name+' paired.')}
  catch(e){if(e.name!=='NotFoundError')notify(`Could not pair the ${BLE[k].label}. Check it is on and not connected to another app.`)}}
 function forget(k){const w=worn[k];delete worn[k];w?.dev.gatt.disconnect();if(R&&k==='hr')R.bpm=0}
-const wearHTML=()=>`<section class="card"><h2>Bluetooth wearables</h2>${Object.keys(BLE).map(k=>`<div class="row"><span id="w_${k}" role="status">${esc(wornText(k))}</span>${button('pair',worn[k]?'Change':`Pair ${BLE[k].label}`,k)}${worn[k]?button('forget','Disconnect',k):''}</div>`).join('')}<p><small>For a watch, turn on its “broadcast heart rate” setting first. A foot pod sets treadmill speed automatically.</small></p></section>`;
+const wearHTML=()=>`<section class="card"><h2>Bluetooth wearables</h2>${Object.keys(BLE).map(k=>`<div class="row"><span id="w_${k}" role="status">${esc(wornText(k))}</span>${button('pair',worn[k]?'Change':`Pair ${BLE[k].label}`,k)}${worn[k]?button('forget','Disconnect',k):''}</div>`).join('')}<p><small>For a watch or band, turn on its “broadcast heart rate” setting and start a workout on it first. A foot pod sets treadmill speed automatically.</small></p></section>`;
 plan=load();plan.id||=uid();library=readLibrary();logFitness();page=profile.done?'today':'onboard';render();
 if(typeof location!=='undefined'){pwa();stravaReturn();if(location.hash==='#run'){page='run';render()}}
 document.body?.classList.toggle('low',!!profile.lowPower);remind();
