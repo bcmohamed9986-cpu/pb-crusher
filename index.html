@@ -880,7 +880,7 @@ function runHTML(){
 }
 function saveRun(){
  const hr=+$('#hr').value>0?+$('#hr').value:'',rpe=$('#rpe').value,notes=$('#notes').value;
- const a={id:uid(),date:R.date,planId:plan.id,sessionId:R.sid,type:R.type,mode:cfg.mode,km:+R.km.toFixed(3),sec:Math.round(R.sec),gain:Math.round(R.gain),hr,rpe,feel:$('#feel').value,notes,points:R.points,laps:R.laps,series:R.series||[]};
+ const a={id:uid(),date:R.date,planId:plan.id,sessionId:R.sid,type:R.type,mode:cfg.mode,km:+R.km.toFixed(3),sec:Math.round(R.sec),gain:Math.round(R.gain),hr,rpe,feel:$('#feel').value,notes,points:R.points,start:R.started,laps:R.laps,series:R.series||[]};
  try{const list=JSON.parse(localStorage.getItem(ACT))||[];list.unshift(a);localStorage.setItem(ACT,JSON.stringify(list.slice(0,200)));localStorage.removeItem(LIVE)}catch{return notify('Storage is full. Export your plans, delete old ones, then save again.')}
  let x=dated().find(e=>e.x.id===R.sid)?.x;const n=between(plan.start,R.date);
  if(!x&&n>=0&&n<plan.weeks.length*7){x=newSession('easy');plan.weeks[Math.floor(n/7)].days[n%7].push(x)}
@@ -889,7 +889,7 @@ function saveRun(){
 }
 Object.assign(actions,{
  start:()=>{const e=todays().find(e=>e.x.id===cfg.what),x=e?.x;const blocks=runBlocks(x);
-  R={state:'live',date:today(),sid:x?.id||null,type:x?.type||'easy',blocks,bi:0,bSec:0,bKm:0,sec:0,km:0,gain:0,speed:3600/(secs(blocks[0].pace)||secs(plan.paces.easy)),points:[],laps:[],win:[],log:[],bpm:worn.hr?.bpm||0,hrs:[],called:0,paused:false};
+  R={state:'live',date:today(),sid:x?.id||null,type:x?.type||'easy',blocks,bi:0,bSec:0,bKm:0,sec:0,km:0,gain:0,speed:3600/(secs(blocks[0].pace)||secs(plan.paces.easy)),points:[],laps:[],win:[],log:[],bpm:worn.hr?.bpm||0,hrs:[],started:Date.now(),called:0,paused:false};
   engage();say(x?cue(blocks[0]):'Free run started. Enjoy it.')},
  pause:()=>{R.paused=!R.paused;R.last=null;R.win=[];R.at=Date.now();say(R.paused?'Paused.':'Resumed.')},
  stop:()=>{R.confirm=true},keep:()=>{R.confirm=false},
@@ -938,7 +938,7 @@ function activityHTML(){const a=acts().find(x=>x.id===actId);if(!a)return histor
  const rows=splits(a);
  return`<main class="screen">${button('tab','← History','history')}<h1>${TYPES[a.type]?.label||'Run'}, ${short(a.date)}</h1><div class="grid">${card(dist(a.km,2),'Distance')}${card(mmss(a.sec),'Time')}${card(a.km>.05?paceText(a.sec/a.km):'–','Average pace')}</div>
  <section class="card"><p>${insights(a)}</p><p><b>Coach:</b> ${reaction(a)}</p>${a.notes?`<p>${esc(a.notes)}</p>`:''}</section>${overlay(a)}
- ${a.points?.length>1?`<section class="card"><h3>Route</h3>${routeSVG(a.points)}<div class="row">${button('gpx','Download GPX')}</div></section>`:''}
+ ${a.points?.length>1?`<section class="card"><h3>Route</h3>${routeSVG(a.points)}<div class="row">${button('gpx','Download GPX')}<a href="https://www.strava.com/upload/select" target="_blank" rel="noopener">Upload to Strava</a></div></section>`:''}
  ${rows.length?`<section class="card"><h3>Pacing</h3><div class="plot"><canvas id="paceChart" role="img" aria-label="Pace over time; the splits table has the values"></canvas></div></section><section class="card scroll"><h3>Splits</h3><table><tbody>${rows.map(r=>`<tr><td data-l="Split">${r.n} (${dist(r.len,2)})<td data-l="Pace">${paceText(r.pace)}<td data-l="Climb (m)">${r.climb}<td data-l="HR">${r.hr}`).join('')}</tbody></table></section>`:''}
  <div class="row">${button('delAct',actArmed?'Confirm delete':'Delete run')}</div></main>`}
 function drawPace(){const a=acts().find(x=>x.id===actId),el=$('#paceChart');if(!a?.series?.length||!el||typeof Chart==='undefined')return;
@@ -950,8 +950,11 @@ function drawPace(){const a=acts().find(x=>x.id===actId),el=$('#paceChart');if(!
 function historyHTML(){const list=acts();
  return`<main class="screen"><h1>Run history</h1><section class="card"><h3>Personal bests</h3><div class="row">${Object.keys(PB).map(n=>`<label>${n}${profile.pbs?.[n]?.auto?' (GPS)':''}<input data-pb="${n}" placeholder="mm:ss" value="${profile.pbs?.[n]?mmss(profile.pbs[n].sec):''}"></label>`).join('')}</div></section>
  ${list.map(a=>`<div class="row">${button('openAct',`${short(a.date)} · ${TYPES[a.type]?.label||'Run'} · ${dist(a.km,2)} · ${mmss(a.sec)}`,a.id)}</div>`).join('')||`<section class="card">No runs recorded yet.${button('tab','Start a run','run')}</section>`}</main>`}
-function gpx(){const a=acts().find(x=>x.id===actId),link=document.createElement('a');
- link.href=URL.createObjectURL(new Blob([`<?xml version="1.0"?><gpx version="1.1" creator="Pace Coach" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>${a.points.map(p=>`<trkpt lat="${+p[0]}" lon="${+p[1]}">${p[2]!=null?`<ele>${+p[2]}</ele>`:''}</trkpt>`).join('')}</trkseg></trk></gpx>`],{type:'application/gpx+xml'}));link.download=`run-${a.date}.gpx`;link.click()}
+/* Strava needs a time on every point; heart rate comes from the nearest sample */
+function gpx(){const a=acts().find(x=>x.id===actId),link=document.createElement('a'),start=Number(a.start)||Date.parse(a.date+'T12:00:00');
+ const points=a.points.map(p=>{const hr=(a.series||[]).find(q=>q[0]>=p[3])?.[2];
+  return`<trkpt lat="${+p[0]}" lon="${+p[1]}">${p[2]!=null?`<ele>${+p[2]}</ele>`:''}<time>${new Date(start+p[3]*1000).toISOString()}</time>${hr?`<extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>${+hr}</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>`:''}</trkpt>`}).join('');
+ link.href=URL.createObjectURL(new Blob([`<?xml version="1.0"?><gpx version="1.1" creator="Pace Coach" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1"><trk><type>running</type><trkseg>${points}</trkseg></trk></gpx>`],{type:'application/gpx+xml'}));link.download=`run-${a.date}.gpx`;link.click()}
 Object.assign(actions,{
  openAct:id=>{actId=id;actArmed=false;page='activity'},gpx,
  delAct:()=>{if(!actArmed){actArmed=true;return}try{localStorage.setItem(ACT,JSON.stringify(acts().filter(a=>a.id!==actId)))}catch{}actArmed=false;page='history';notify('Run deleted. The plan session keeps its logged values.')}
@@ -1132,14 +1135,18 @@ async function importWatch(files){let added=0,skipped=0,bad=0;
 const appURL=()=>location.href.split(/[?#]/)[0];
 async function stravaToken(extra){const c=strava(),res=await fetch('https://www.strava.com/oauth/token',{method:'POST',body:new URLSearchParams({client_id:c.id,client_secret:c.secret,...extra})});
  if(!res.ok)throw Error('Strava refused the request ('+res.status+')');const t=await res.json();setStrava({...c,refresh:t.refresh_token});return t.access_token}
-async function stravaSync(){
+/* pull new runs on opening or returning to the app, at most every 10 minutes */
+let lastAuto=0;
+function autoSync(){if(!strava().refresh||R||document.hidden||navigator.onLine===false||Date.now()-lastAuto<6e5)return;lastAuto=Date.now();stravaSync(true)}
+document.addEventListener('visibilitychange',autoSync);
+async function stravaSync(quiet){
  try{const token=await stravaToken({grant_type:'refresh_token',refresh_token:strava().refresh});
   const res=await fetch('https://www.strava.com/api/v3/athlete/activities?per_page=30',{headers:{Authorization:'Bearer '+token}});
   if(!res.ok)throw Error('Strava returned error '+res.status);
   const runs=(await res.json()).filter(a=>/Run/.test(a.sport_type||a.type)&&a.distance>0);
   const added=runs.reverse().filter(a=>addImported({ext:'strava-'+a.id,date:a.start_date_local.slice(0,10),km:+(a.distance/1000).toFixed(3),sec:a.moving_time,gain:Math.round(a.total_elevation_gain||0),hr:a.average_heartrate?Math.round(a.average_heartrate):''})).length;
-  render();notify(`${added} new run(s) from Strava.`)}
- catch(e){notify('Strava sync failed: '+e.message+'. You can still import files.')}}
+  if(!quiet||added){render();notify(`${added} new run(s) from Strava.`)}}
+ catch(e){if(!quiet)notify('Strava sync failed: '+e.message+'. You can still import files.')}}
 /* Strava sends the person back here with ?code= */
 async function stravaReturn(){const code=new URLSearchParams(location.search).get('code');if(!code||!strava().id)return;
  history.replaceState(null,'',appURL());
@@ -1176,7 +1183,7 @@ async function pair(k){
 function forget(k){const w=worn[k];delete worn[k];w?.dev.gatt.disconnect();if(R&&k==='hr')R.bpm=0}
 const wearHTML=()=>`<section class="card"><h2>Bluetooth wearables</h2>${Object.keys(BLE).map(k=>`<div class="row"><span id="w_${k}" role="status">${esc(wornText(k))}</span>${button('pair',worn[k]?'Change':`Pair ${BLE[k].label}`,k)}${worn[k]?button('forget','Disconnect',k):''}</div>`).join('')}<p><small>For a watch or band, turn on its “broadcast heart rate” setting and start a workout on it first. A foot pod sets treadmill speed automatically.</small></p></section>`;
 plan=load();plan.id||=uid();library=readLibrary();logFitness();page=profile.done?'today':'onboard';render();
-if(typeof location!=='undefined'){pwa();stravaReturn();if(location.hash==='#run'){page='run';render()}}
+if(typeof location!=='undefined'){pwa();stravaReturn();autoSync();if(location.hash==='#run'){page='run';render()}}
 document.body?.classList.toggle('low',!!profile.lowPower);remind();
 if(SyncAdapter.enabled)SyncAdapter.pull().then(d=>{if(d){restore(d);Object.values(d.plans||{}).map(clean).forEach(x=>library[x.id]=x);render()}}).catch(()=>notify('Sync failed. Your local data is unchanged.'));
 </script></body></html>
