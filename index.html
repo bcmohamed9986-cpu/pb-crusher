@@ -863,7 +863,7 @@ const pick=(key,label,opts)=>`<label>${label}<select data-run="${key}">${opts.ma
 function runHTML(){
  if(!R){const list=todays();if(cfg.what!=='free'&&!list.some(e=>e.x.id===cfg.what))cfg.what='free';if(cfg.what==='free'&&list[0]&&!cfg.picked)cfg.what=list[0].x.id;
   const x=list.find(e=>e.x.id===cfg.what)?.x;let saved=null;try{saved=localStorage.getItem(LIVE)}catch{}
-  return`<main class="screen"><h1>Run</h1>${syncHTML()}<h2>Or track with your phone</h2>${saved?`<section class="card">An unfinished run was found.<div class="row">${button('recover','Recover it')}${button('drop','Delete it')}</div></section>`:''}
+  return`<main class="screen"><h1>Run</h1>${wearHTML()}${syncHTML()}<h2>Or track with your phone</h2>${saved?`<section class="card">An unfinished run was found.<div class="row">${button('recover','Recover it')}${button('drop','Delete it')}</div></section>`:''}
   <section class="card"><div class="row">${pick('what','Session',[...list.map(e=>[e.x.id,TYPES[e.x.type].label]),['free','Free run']])}${pick('mode','Mode',[['gps','Outdoor (GPS)'],['tread','Treadmill']])}${pick('audio','Voice cues',[['true','On'],['false','Off']])}${pick('every','Pace callouts',[['0','Off'],['1','Every minute'],['2','Every 2 min'],['5','Every 5 min']])}</div>
   ${x?`<p>Target: ${esc(target(x))}</p>${x.segments?shape(x):''}`:''}<div class="row"><button class="primary" data-a="start">▶ Start run</button></div></section></main>`}
  if(R.state==='live')return`<main class="screen"><p id="gps" role="status"></p><h2 id="seg"></h2><div id="left" class="big"></div><progress id="prog" max="1" style="width:100%" aria-label="Segment progress"></progress>
@@ -889,7 +889,7 @@ function saveRun(){
 }
 Object.assign(actions,{
  start:()=>{const e=todays().find(e=>e.x.id===cfg.what),x=e?.x;const blocks=runBlocks(x);
-  R={state:'live',date:today(),sid:x?.id||null,type:x?.type||'easy',blocks,bi:0,bSec:0,bKm:0,sec:0,km:0,gain:0,speed:3600/(secs(blocks[0].pace)||secs(plan.paces.easy)),points:[],laps:[],win:[],log:[],hrs:[],called:0,paused:false};
+  R={state:'live',date:today(),sid:x?.id||null,type:x?.type||'easy',blocks,bi:0,bSec:0,bKm:0,sec:0,km:0,gain:0,speed:3600/(secs(blocks[0].pace)||secs(plan.paces.easy)),points:[],laps:[],win:[],log:[],bpm:worn.hr?.bpm||0,hrs:[],called:0,paused:false};
   engage();say(x?cue(blocks[0]):'Free run started. Enjoy it.')},
  pause:()=>{R.paused=!R.paused;R.last=null;R.win=[];R.at=Date.now();say(R.paused?'Paused.':'Resumed.')},
  stop:()=>{R.confirm=true},keep:()=>{R.confirm=false},
@@ -899,8 +899,7 @@ Object.assign(actions,{
  recover:()=>{try{R=JSON.parse(localStorage.getItem(LIVE));R.state='live';R.paused=true;R.last=null;R.win=[];engage()}catch{R=null;notify('That run could not be recovered.')}},
  drop:()=>{try{localStorage.removeItem(LIVE)}catch{}},
  text:()=>{cfg.text=!cfg.text},
- ble:async()=>{try{const dev=await navigator.bluetooth.requestDevice({filters:[{services:['heart_rate']}]}),g=await dev.gatt.connect(),ch=await(await g.getPrimaryService('heart_rate')).getCharacteristic('heart_rate_measurement');
-  ch.addEventListener('characteristicvaluechanged',ev=>{const v=ev.target.value,bpm=v.getUint8(0)&1?v.getUint16(1,true):v.getUint8(1);if(R){R.bpm=bpm;if(!R.paused)R.hrs.push(bpm);const b=$('[data-a=ble]');if(b)b.textContent=`♥ ${bpm} bpm`}});await ch.startNotifications()}catch{notify('Heart rate strap not connected. You can enter HR after the run.')}}
+ ble:()=>pair('hr'),pair:k=>pair(k),forget:k=>forget(k)
 });
 document.addEventListener('change',e=>{const k=e.target.dataset?.run;if(!k)return;cfg[k]=k==='audio'?e.target.value==='true':e.target.value;if(k==='what')cfg.picked=true;render()});
 document.addEventListener('visibilitychange',()=>{if(R?.state==='live'&&!document.hidden){wake();tick()}});
@@ -1154,6 +1153,28 @@ Object.assign(actions,{
  stravaSync:()=>stravaSync(),stravaOff:()=>{try{localStorage.removeItem(SKEY)}catch{}}
 });
 document.addEventListener('change',e=>{if('watch' in (e.target.dataset||{})&&e.target.files.length)importWatch([...e.target.files])});
+
+/* ===== BLUETOOTH WEARABLES: standard heart rate and running speed/cadence profiles ===== */
+const BLE={hr:{service:'heart_rate',char:'heart_rate_measurement',label:'heart rate sensor'},pod:{service:'running_speed_and_cadence',char:'rsc_measurement',label:'foot pod'}};
+const worn={};
+const wornText=k=>{const w=worn[k];return!w?'Not paired':!w.live?`${w.name}: reconnecting or off`:k==='hr'?`${w.name}: ${w.bpm||'–'} bpm`:`${w.name}: ${w.speed!=null?toU(w.speed*3.6).toFixed(1)+(mi()?' mph':' km/h'):'–'}, cadence ${w.cad??'–'}`};
+function showWorn(k){const el=$('#w_'+k);if(el)el.textContent=wornText(k);const b=$('[data-a=ble]');if(b&&k==='hr'&&worn.hr?.bpm)b.textContent=`♥ ${worn.hr.bpm} bpm`}
+function onWorn(k,v){const w=worn[k];if(!w)return;
+ if(k==='hr'){w.bpm=v.getUint8(0)&1?v.getUint16(1,true):v.getUint8(1);if(R&&w.bpm){R.bpm=w.bpm;if(R.state==='live'&&!R.paused)R.hrs.push(w.bpm)}}
+ else{w.speed=v.getUint16(1,true)/256;w.cad=v.getUint8(3);if(R?.state==='live'&&cfg.mode==='tread')R.speed=w.speed*3.6}
+ showWorn(k)}
+async function listen(k){const w=worn[k],g=await w.dev.gatt.connect(),ch=await(await g.getPrimaryService(BLE[k].service)).getCharacteristic(BLE[k].char);
+ ch.addEventListener('characteristicvaluechanged',e=>onWorn(k,e.target.value));await ch.startNotifications();w.live=true;showWorn(k)}
+async function pair(k){
+ if(!navigator.bluetooth)return notify('This browser has no Bluetooth support. Use Chrome on Android or a computer.');
+ try{const dev=await navigator.bluetooth.requestDevice({filters:[{services:[BLE[k].service]}]});
+  worn[k]?.dev.gatt.disconnect();worn[k]={dev,name:dev.name||BLE[k].label};
+  dev.addEventListener('gattserverdisconnected',async()=>{if(worn[k]?.dev!==dev)return;worn[k].live=false;worn[k].bpm=0;if(R&&k==='hr')R.bpm=0;showWorn(k);
+   for(let i=0;i<5&&worn[k]?.dev===dev&&!worn[k].live;i++){await new Promise(r=>setTimeout(r,3000));try{await listen(k)}catch{}}});
+  await listen(k);notify(worn[k].name+' paired.')}
+ catch(e){if(e.name!=='NotFoundError')notify(`Could not pair the ${BLE[k].label}. Check it is on and not connected to another app.`)}}
+function forget(k){const w=worn[k];delete worn[k];w?.dev.gatt.disconnect();if(R&&k==='hr')R.bpm=0}
+const wearHTML=()=>`<section class="card"><h2>Bluetooth wearables</h2>${Object.keys(BLE).map(k=>`<div class="row"><span id="w_${k}" role="status">${esc(wornText(k))}</span>${button('pair',worn[k]?'Change':`Pair ${BLE[k].label}`,k)}${worn[k]?button('forget','Disconnect',k):''}</div>`).join('')}<p><small>For a watch, turn on its “broadcast heart rate” setting first. A foot pod sets treadmill speed automatically.</small></p></section>`;
 plan=load();plan.id||=uid();library=readLibrary();logFitness();page=profile.done?'today':'onboard';render();
 if(typeof location!=='undefined'){pwa();stravaReturn();if(location.hash==='#run'){page='run';render()}}
 document.body?.classList.toggle('low',!!profile.lowPower);remind();
